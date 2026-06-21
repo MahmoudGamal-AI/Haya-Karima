@@ -14,7 +14,7 @@ export function Insights() {
       <div className="absolute top-0 right-0 w-[500px] h-[500px] rounded-full bg-[#6FCF97]/5 blur-[120px] pointer-events-none" />
 
       <div className="app-container relative">
-        <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} className="text-center mb-14">
+        <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "50px" }} className="text-center mb-14">
           <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#6FCF97]/20 text-[#1F6F5F] dark:text-[#6FCF97] text-sm" style={{ fontWeight: 700 }}>
             <Lightbulb className="w-4 h-4" /> مؤشرات الأثر
           </span>

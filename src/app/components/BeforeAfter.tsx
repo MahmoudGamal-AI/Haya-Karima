@@ -53,7 +53,7 @@ export function BeforeAfter() {
       <div className="absolute -bottom-20 -left-20 w-[400px] h-[400px] rounded-full bg-[#6FCF97]/5 blur-[100px] pointer-events-none" />
 
       <div className="app-container relative">
-        <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} className="text-center mb-12">
+        <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "50px" }} className="text-center mb-12">
           <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#6FCF97]/20 text-[#1F6F5F] dark:text-[#6FCF97] text-sm" style={{ fontWeight: 700 }}>
             <Icon className="w-4 h-4" /> قبل وبعد
           </span>

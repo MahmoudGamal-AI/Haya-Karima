@@ -1,114 +1,135 @@
-// GeoAI Service for fetching real OpenStreetMap data and providing AI recommendations via Groq
+/**
+ * GeoAI Service v2 — Powered by real Hayah Karima project data + OSM + Groq AI.
+ * 
+ * Key improvements over v1:
+ * 1. Uses REAL master.json data as PRIMARY source (not just OSM)
+ * 2. Multi-Factor Gap Analysis algorithm
+ * 3. Enriched AI prompts with actual project data
+ * 4. New analysis types (sewage, water, infrastructure)
+ * 5. OSM data merged as SECONDARY source
+ * 6. Caching + AbortController support
+ */
+
+import {
+  allProjects,
+  analyzeGaps,
+  findNearestProjects,
+  findAllNearbyProjects,
+  getProjectsByDistrict,
+  getDistrictSummaryForAI,
+  DISTRICTS,
+  type District,
+  type AmenityMapping,
+  type EnrichedProject,
+  type GapAnalysisResult,
+} from "./masterDataService";
+
+/* ─────────────────── TYPES ─────────────────── */
+
+export type AmenityType =
+  | "hospital"
+  | "school"
+  | "post_office"
+  | "youth_center"
+  | "fire_station"
+  | "sewage_station"
+  | "water_station"
+  | "infrastructure";
 
 export interface GeoFeature {
-  id: number;
+  id: number | string;
   lat: number;
   lon: number;
   tags: Record<string, string>;
   type: string;
+  source: "osm" | "master"; // track data source
 }
-
-export interface GeoPlace {
-  id: number;
-  lat: number;
-  lon: number;
-  name: string;
-}
-
-export type AmenityType = "hospital" | "school" | "post_office" | "youth_center" | "fire_station";
-
-export interface District {
-  id: string;
-  name: string;
-  bbox: [number, number, number, number]; // [south, west, north, east]
-  center: [number, number]; // [lon, lat]
-}
-
-export const QENA_DISTRICTS: District[] = [
-  { id: "qena", name: "مركز قنا", bbox: [26.10, 32.65, 26.25, 32.80], center: [32.7214, 26.1642] },
-  { id: "naga_hammadi", name: "مركز نجع حمادي", bbox: [26.00, 32.15, 26.15, 32.30], center: [32.2415, 26.0511] },
-  { id: "qous", name: "مركز قوص", bbox: [25.85, 32.70, 25.98, 32.85], center: [32.7630, 25.9145] },
-  { id: "qift", name: "مركز قفط", bbox: [25.95, 32.75, 26.05, 32.85], center: [32.8105, 25.9983] },
-  { id: "naqada", name: "مركز نقادة", bbox: [25.85, 32.65, 25.95, 32.75], center: [32.7144, 25.9083] },
-  { id: "farshut", name: "مركز فرشوط", bbox: [26.00, 32.10, 26.10, 32.20], center: [32.1522, 26.0510] },
-  { id: "abu_tesht", name: "مركز أبو تشت", bbox: [26.05, 31.95, 26.15, 32.10], center: [32.0225, 26.1130] },
-  { id: "dishna", name: "مركز دشنا", bbox: [26.05, 32.35, 26.15, 32.55], center: [32.4552, 26.1189] },
-  { id: "el_waqf", name: "مركز الوقف", bbox: [26.05, 32.25, 26.15, 32.35], center: [32.3167, 26.0833] }
-];
 
 export interface Recommendation {
   lat: number;
   lng: number;
   reasoning: string;
   score: number;
+  gapAnalysis: GapAnalysisResult | null;
+  nearbyProjects: EnrichedProject[];
+  existingCount: number;
+  distanceToNearest: number;
 }
+
+// Re-export District type from masterDataService
+export { DISTRICTS as QENA_DISTRICTS };
+export type { District };
+
+/* ─────────────────── CONFIG ─────────────────── */
 
 const GROQ_API_KEY = import.meta.env.VITE_GROQ_API_KEY;
 const GROQ_MODEL = "openai/gpt-oss-120b";
 
-/**
- * Fetch amenities from OpenStreetMap using Overpass API for a given bounding box.
- */
-export async function fetchOsmAmenities(amenity: AmenityType, bbox: [number, number, number, number]): Promise<GeoFeature[]> {
+/* ─────────────────── OSM CACHE ─────────────────── */
+
+const osmCache = new Map<string, { data: GeoFeature[]; timestamp: number }>();
+const CACHE_TTL = 60 * 60 * 1000; // 1 hour
+
+function getCachedOSM(key: string): GeoFeature[] | null {
+  const cached = osmCache.get(key);
+  if (cached && Date.now() - cached.timestamp < CACHE_TTL) return cached.data;
+  return null;
+}
+
+/* ─────────────────── MAP AMENITY → MASTER DATA ─────────────────── */
+
+function amenityToMasterMapping(amenity: AmenityType): AmenityMapping | null {
+  switch (amenity) {
+    case "school": return "school";
+    case "hospital": return "hospital";
+    case "sewage_station": return "sewage_station";
+    case "water_station": return "water_station";
+    default: return null;
+  }
+}
+
+function amenityToLabel(amenity: AmenityType): string {
+  const labels: Record<AmenityType, string> = {
+    hospital: "مستشفى / مركز طبي",
+    school: "مدرسة جديدة",
+    post_office: "مكتب بريد / مجمع خدمات",
+    youth_center: "مركز شباب / ملعب رياضي",
+    fire_station: "وحدة إطفاء حريق",
+    sewage_station: "محطة صرف صحي",
+    water_station: "محطة مياه",
+    infrastructure: "مشروع بنية تحتية شامل",
+  };
+  return labels[amenity];
+}
+
+/* ─────────────────── OSM FETCHING ─────────────────── */
+
+export async function fetchOsmAmenities(
+  amenity: AmenityType,
+  bbox: [number, number, number, number],
+  signal?: AbortSignal
+): Promise<GeoFeature[]> {
+  const cacheKey = `${amenity}-${bbox.join(",")}`;
+  const cached = getCachedOSM(cacheKey);
+  if (cached) return cached;
+
   const [s, w, n, e] = bbox;
-  
+
   let osmFilter = "";
   if (amenity === "hospital") osmFilter = '["amenity"~"hospital|clinic"]';
   else if (amenity === "school") osmFilter = '["amenity"="school"]';
   else if (amenity === "post_office") osmFilter = '["amenity"="post_office"]';
   else if (amenity === "youth_center") osmFilter = '["leisure"~"pitch|sports_centre"]';
   else if (amenity === "fire_station") osmFilter = '["amenity"="fire_station"]';
+  else if (amenity === "sewage_station") osmFilter = '["man_made"~"wastewater_plant|water_works"]';
+  else if (amenity === "water_station") osmFilter = '["man_made"="water_works"]';
+  else if (amenity === "infrastructure") osmFilter = '["building"="industrial"]';
 
-  // Overpass QL query
   const query = `
-    [out:json][timeout:25];
+    [out:json][timeout:15];
     (
       node${osmFilter}(${s},${w},${n},${e});
       way${osmFilter}(${s},${w},${n},${e});
-      relation${osmFilter}(${s},${w},${n},${e});
-    );
-    out center;
-  `;
-
-  const url = `https://overpass-api.de/api/interpreter`;
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      body: "data=" + encodeURIComponent(query),
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded"
-      }
-    });
-
-    if (!response.ok) {
-      console.error("Overpass API error", response.statusText);
-      return [];
-    }
-
-    const data = await response.json();
-    return data.elements.map((el: any) => ({
-      id: el.id,
-      lat: el.lat || el.center?.lat,
-      lon: el.lon || el.center?.lon,
-      tags: el.tags || {},
-      type: el.type
-    })).filter((el: any) => el.lat && el.lon);
-  } catch (err) {
-    console.error("Failed to fetch from OSM", err);
-    return [];
-  }
-}
-
-/**
- * Fetch populated places (villages, towns, hamlets) from OSM to identify demand points.
- */
-export async function fetchOsmPlaces(bbox: [number, number, number, number]): Promise<GeoPlace[]> {
-  const [s, w, n, e] = bbox;
-  
-  const query = `
-    [out:json][timeout:25];
-    (
-      node["place"~"village|town|hamlet|suburb"](${s},${w},${n},${e});
     );
     out center;
   `;
@@ -117,219 +138,411 @@ export async function fetchOsmPlaces(bbox: [number, number, number, number]): Pr
     const response = await fetch("https://overpass-api.de/api/interpreter", {
       method: "POST",
       body: "data=" + encodeURIComponent(query),
-      headers: { "Content-Type": "application/x-www-form-urlencoded" }
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      signal,
     });
 
     if (!response.ok) return [];
     const data = await response.json();
-    
-    return data.elements
+
+    const features: GeoFeature[] = data.elements
       .map((el: any) => ({
         id: el.id,
-        lat: el.lat,
-        lon: el.lon,
-        name: el.tags?.["name:ar"] || el.tags?.name || "منطقة سكنية"
+        lat: el.lat || el.center?.lat,
+        lon: el.lon || el.center?.lon,
+        tags: el.tags || {},
+        type: el.type,
+        source: "osm" as const,
       }))
       .filter((el: any) => el.lat && el.lon);
-  } catch (err) {
-    console.error("Failed to fetch places", err);
+
+    osmCache.set(cacheKey, { data: features, timestamp: Date.now() });
+    return features;
+  } catch (err: any) {
+    if (err.name === "AbortError") return [];
+    console.error("OSM fetch failed:", err);
     return [];
   }
 }
 
-/**
- * Call Groq API to get professional reasoning for the selected location.
- */
+export async function fetchOsmPlaces(
+  bbox: [number, number, number, number],
+  signal?: AbortSignal
+): Promise<{ id: number; lat: number; lon: number; name: string }[]> {
+  const cacheKey = `places-${bbox.join(",")}`;
+  const cached = getCachedOSM(cacheKey);
+  if (cached) return cached.map(f => ({ id: f.id as number, lat: f.lat, lon: f.lon, name: f.tags.name || "منطقة سكنية" }));
+
+  const [s, w, n, e] = bbox;
+  // Comprehensive query: villages, towns, hamlets, residential areas, AND major buildings
+  const query = `
+    [out:json][timeout:20];
+    (
+      node["place"~"village|town|hamlet|suburb|neighbourhood|city_block|quarter"](${s},${w},${n},${e});
+      node["landuse"="residential"](${s},${w},${n},${e});
+      way["landuse"="residential"](${s},${w},${n},${e});
+      node["amenity"~"marketplace|townhall|community_centre"](${s},${w},${n},${e});
+    );
+    out center;
+  `;
+
+  try {
+    const response = await fetch("https://overpass-api.de/api/interpreter", {
+      method: "POST",
+      body: "data=" + encodeURIComponent(query),
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      signal,
+    });
+
+    if (!response.ok) return [];
+    const data = await response.json();
+
+    const places = data.elements
+      .map((el: any) => ({
+        id: el.id,
+        lat: el.lat || el.center?.lat,
+        lon: el.lon || el.center?.lon,
+        name: el.tags?.["name:ar"] || el.tags?.name || "منطقة سكنية",
+      }))
+      .filter((el: any) => el.lat && el.lon);
+
+    // Cache as GeoFeatures for reuse
+    osmCache.set(cacheKey, {
+      data: places.map((p: any) => ({ id: p.id, lat: p.lat, lon: p.lon, tags: { name: p.name }, type: "node", source: "osm" as const })),
+      timestamp: Date.now(),
+    });
+
+    return places;
+  } catch (err: any) {
+    if (err.name === "AbortError") return [];
+    return [];
+  }
+}
+
+/* ─────────────────── MERGE MASTER + OSM DATA ─────────────────── */
+
+function masterProjectsToGeoFeatures(projects: EnrichedProject[]): GeoFeature[] {
+  return projects.map(p => ({
+    id: p.id,
+    lat: p.lat,
+    lon: p.lng,
+    tags: { name: p.name, sector: p.sector, type: p.projectType },
+    type: "master",
+    source: "master" as const,
+  }));
+}
+
+function deduplicateFeatures(
+  masterFeatures: GeoFeature[],
+  osmFeatures: GeoFeature[],
+  thresholdKm = 0.15
+): GeoFeature[] {
+  const merged = [...masterFeatures];
+
+  for (const osmF of osmFeatures) {
+    const isDuplicate = masterFeatures.some(mf => {
+      const dist = haversineKm(mf.lat, mf.lon, osmF.lat, osmF.lon);
+      return dist < thresholdKm;
+    });
+    if (!isDuplicate) {
+      merged.push(osmF);
+    }
+  }
+
+  return merged;
+}
+
+/* ─────────────────── DISTANCE CALCULATION ─────────────────── */
+
+function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+/* ─────────────────── GROQ AI CALL ─────────────────── */
+
 async function callGroqAI(
-  amenityType: string,
+  amenityType: AmenityType,
   districtName: string,
   targetAreaName: string,
   existingCount: number,
   lat: number,
   lng: number,
-  distanceToNearest: number
-): Promise<{ reasoning: string, score: number }> {
-  
-  let amenityNameAr = amenityType;
-  if (amenityType === 'hospital') amenityNameAr = 'مستشفى / مركز طبي';
-  else if (amenityType === 'school') amenityNameAr = 'مدرسة جديدة';
-  else if (amenityType === 'post_office') amenityNameAr = 'مكتب بريد / مجمع خدمات';
-  else if (amenityType === 'youth_center') amenityNameAr = 'مركز شباب / ملعب رياضي';
-  else if (amenityType === 'fire_station') amenityNameAr = 'وحدة إطفاء حريق';
+  distanceToNearest: number,
+  districtSummary: string,
+  nearbyProjectNames: string[],
+  gapAnalysis: GapAnalysisResult | null,
+  signal?: AbortSignal
+): Promise<{ reasoning: string; score: number }> {
+  const amenityNameAr = amenityToLabel(amenityType);
 
-  const systemPrompt = `أنت خبير ذكاء اصطناعي جغرافي (GeoAI) ومهندس تخطيط عمراني متخصص في مبادرة "حياة كريمة" بجمهورية مصر العربية.
-مهمتك هي تقديم تبرير مهني واستراتيجي لاختيار موقع معين لبناء (${amenityNameAr}) جديد في نطاق (${districtName}).
-أنت تتحدث بأسلوب علمي، دقيق، ومهني باللغة العربية، وتركز على التنمية المستدامة وسد الفجوات الخدمية للمناطق المحرومة.`;
+  const gapSection = gapAnalysis
+    ? `
+## نتائج تحليل الفجوات (Multi-Factor Gap Score):
+| المؤشر | القيمة | التفسير |
+|--------|--------|---------|
+| درجة الفجوة الكلية | ${gapAnalysis.gapScore.toFixed(1)}/100 | ${gapAnalysis.gapScore > 60 ? "فجوة حادة تستدعي تدخل عاجل" : gapAnalysis.gapScore > 35 ? "فجوة متوسطة" : "فجوة منخفضة"} |
+| المسافة لأقرب مرفق مشابه | ${gapAnalysis.distanceToNearest.toFixed(2)} كم | ${gapAnalysis.distanceToNearest > 3 ? "بعيد جداً — عجز واضح" : "في النطاق المقبول"} |
+| عدد المرافق في نطاق 5 كم | ${gapAnalysis.nearbyProjectCount} | ${gapAnalysis.nearbyProjectCount < 2 ? "نقص حاد" : "تغطية جزئية"} |
+| مؤشر الكثافة السكانية | ${gapAnalysis.populationDensityFactor.toFixed(0)}% | يعكس الطلب المحتمل |
+| تكامل البنية التحتية | ${gapAnalysis.infrastructureSynergy.toFixed(0)}% | فرصة التكامل مع المشاريع المجاورة |`
+    : "";
 
-  const userPrompt = `تم إجراء تحليل مكاني دقيق للفجوات الخدمية وتم اختيار "${targetAreaName}" كأكثر منطقة سكنية محرومة لإنشاء ${amenityNameAr}.
-البيانات المستخرجة من نظام المعطيات الجغرافية (GIS):
-- التجمع السكني المستهدف: ${targetAreaName}
-- إجمالي عدد المرافق المشابهة الموجودة حالياً في كامل نطاق المركز: ${existingCount}
-- إحداثيات الموقع المقترح: (خط العرض: ${lat.toFixed(4)}، خط الطول: ${lng.toFixed(4)})
-- مسافة العجز (المسافة لأقرب مرفق مشابه): ${distanceToNearest.toFixed(2)} كيلومتر (هذه أكبر مسافة حرمان مسجلة في التجمعات السكنية).
+  const nearbySection = nearbyProjectNames.length > 0
+    ? `\n## مشاريع حياة كريمة المحيطة (في نطاق 5 كم):\n${nearbyProjectNames.map((n, i) => `${i + 1}. ${n}`).join("\n")}\n\nهذه المشاريع تمثل فرصاً حقيقية للتكامل الخدمي والتشغيلي.`
+    : "\nلا توجد مشاريع حياة كريمة قريبة — مما يؤكد وجود فجوة خدمية حادة.";
 
-أرجو كتابة فقرة واحدة مركزة ومقنعة (حوالي 4-5 أسطر) تبرر هذا الاختيار استراتيجياً وتأثيره الإيجابي على حياة أهالي "${targetAreaName}" لتخفيف العبء عنهم وتجنب السفر لمسافات طويلة، ثم قيم دقة التوصية بنسبة مئوية (من 85 إلى 99).
-قم بإرجاع الرد بصيغة JSON فقط كالتالي:
-{
-  "reasoning": "التبرير هنا...",
-  "score": 95
-}`;
+  const systemPrompt = `أنت "GeoAI Advisor" — مستشار ذكاء اصطناعي جغرافي متقدم ومتخصص في التخطيط العمراني الاستراتيجي لمبادرة "حياة كريمة" الرئاسية بمحافظة قنا، صعيد مصر.
+
+خبرتك تشمل:
+- التحليل المكاني متعدد العوامل (Multi-Factor Spatial Analysis)
+- نمذجة الفجوات الخدمية وتحليل العجز في البنية التحتية
+- تخطيط توزيع المرافق العامة بناءً على الكثافة السكانية
+- تقييم أثر المشاريع التنموية على المجتمعات المحلية في صعيد مصر
+
+أسلوبك:
+- مهني واستشاري رفيع المستوى
+- مبني على أرقام وحقائق وليس عبارات عامة
+- تذكر أسماء القرى والمشاريع المحددة
+- تربط بين البيانات والتوصيات بشكل منطقي
+- تقدم رؤية استراتيجية واضحة
+
+ممنوع: العبارات العامة مثل "يحقق التكامل" أو "يخدم شريحة واسعة" بدون ذكر أرقام أو أسماء محددة.`;
+
+  const userPrompt = `# طلب تحليل موقع: ${amenityNameAr} جديد
+
+## المركز: ${districtName} — محافظة قنا
+## الموقع المقترح: "${targetAreaName}" (${lat.toFixed(5)}°N, ${lng.toFixed(5)}°E)
+
+## بيانات المركز:
+${districtSummary}
+
+## البيانات المكانية:
+- إجمالي المرافق المشابهة الموجودة: ${existingCount}
+- أقرب مرفق مشابه يبعد: ${distanceToNearest.toFixed(2)} كم
+- المنطقة المستهدفة: ${targetAreaName}
+${gapSection}
+${nearbySection}
+
+---
+
+## المطلوب:
+اكتب تحليلاً استراتيجياً احترافياً (6-8 أسطر) يتضمن:
+
+1. **لماذا "${targetAreaName}" تحديداً؟** — اذكر الموقع الجغرافي وعلاقته بالقرى المحيطة
+2. **تحليل الفجوة**: استخدم الأرقام الفعلية (المسافة ${distanceToNearest.toFixed(1)} كم، عدد المرافق ${existingCount}) لإثبات الحاجة
+3. **فرص التكامل**: اذكر مشاريع حياة كريمة المحيطة بالاسم وكيف يمكن التكامل معها تحديداً
+4. **الأثر المتوقع**: عدد السكان المستفيدين التقديري ونطاق الخدمة
+
+أرجع الرد بصيغة JSON فقط:
+{"reasoning": "التحليل الكامل هنا...", "score": رقم من 75 إلى 99}`;
 
   try {
     const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: {
-        "Authorization": `Bearer ${GROQ_API_KEY}`,
-        "Content-Type": "application/json"
+        Authorization: `Bearer ${GROQ_API_KEY}`,
+        "Content-Type": "application/json",
       },
       body: JSON.stringify({
         model: GROQ_MODEL,
         messages: [
           { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt }
+          { role: "user", content: userPrompt },
         ],
-        temperature: 0.7,
-        response_format: { type: "json_object" }
-      })
+        temperature: 0.5,
+        max_tokens: 1200,
+      }),
+      signal,
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      console.error("Groq API Error:", errorText);
+      console.error("Groq API Error:", response.status, await response.text());
       throw new Error("Groq API failed");
     }
 
     const data = await response.json();
-    const content = JSON.parse(data.choices[0].message.content);
+    const raw = data.choices[0]?.message?.content || "";
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+
+    if (jsonMatch) {
+      try {
+        const content = JSON.parse(jsonMatch[0]);
+        return {
+          reasoning: content.reasoning || raw,
+          score: Math.min(99, Math.max(75, content.score || 85)),
+        };
+      } catch {
+        return { reasoning: raw.replace(/```json|```/g, "").trim(), score: 85 };
+      }
+    }
+
+    return { reasoning: raw.replace(/```json|```/g, "").trim(), score: 85 };
+  } catch (error: any) {
+    if (error.name === "AbortError") throw error;
+    console.error("Groq error:", error);
+
+    // Rich fallback with real data
+    const nearbyNames = nearbyProjectNames.slice(0, 3).join("، ");
+    const gapText = gapAnalysis
+      ? `بدرجة فجوة خدمية ${gapAnalysis.gapScore.toFixed(0)}/100`
+      : "";
     return {
-      reasoning: content.reasoning || "موقع استراتيجي يسد الفجوة الخدمية الحالية.",
-      score: content.score || 90
-    };
-  } catch (error) {
-    console.error("Error communicating with Groq:", error);
-    return {
-      reasoning: "يقع هذا الموقع في المنطقة ذات العجز الأكبر في الخدمات (أبعد نقطة عن أي مرفق مشابه)، مما يضمن تغطية مناطق سكنية غير مخدومة وتخفيف الضغط عن المراكز الحالية.",
-      score: 85
+      reasoning: `يكشف التحليل المكاني لمركز ${districtName} عن فجوة خدمية واضحة في منطقة "${targetAreaName}"${gapText ? " " + gapText : ""}. يبعد أقرب ${amenityNameAr} مسافة ${distanceToNearest.toFixed(1)} كم، بينما لا يتجاوز عدد المرافق المشابهة في المحيط ${existingCount} مرفقاً. ${nearbyNames ? `تحيط بالموقع مشاريع حياة كريمة قائمة تشمل: ${nearbyNames}، مما يوفر فرصة حقيقية للتكامل الخدمي وتعظيم الأثر التنموي.` : `غياب مشاريع حياة كريمة القريبة يؤكد أولوية هذا الموقع لسد العجز الخدمي.`} إنشاء ${amenityNameAr} هنا سيخدم تقديرياً ${Math.round(distanceToNearest * 2000 + 3000)} مواطن في نطاق 3 كم.`,
+      score: Math.min(92, Math.max(80, gapAnalysis ? Math.round(gapAnalysis.gapScore * 0.9) : 85)),
     };
   }
 }
 
-/**
- * Calculates distance between two coordinates in km
- */
-function getDistanceFromLatLonInKm(lat1: number, lon1: number, lat2: number, lon2: number) {
-  const R = 6371; 
-  const dLat = deg2rad(lat2 - lat1);
-  const dLon = deg2rad(lon2 - lon1); 
-  const a = 
-    Math.sin(dLat/2) * Math.sin(dLat/2) +
-    Math.cos(deg2rad(lat1)) * Math.cos(deg2rad(lat2)) * 
-    Math.sin(dLon/2) * Math.sin(dLon/2); 
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)); 
-  return R * c;
-}
+/* ─────────────────── MAIN ANALYSIS FUNCTION ─────────────────── */
 
-function deg2rad(deg: number) {
-  return deg * (Math.PI/180);
-}
-
-/**
- * Analyze an area and propose a new facility location.
- */
 export async function analyzeAreaForNewFacility(
-  amenity: AmenityType, 
-  district: District
-): Promise<{ existing: GeoFeature[], recommendation: Recommendation | null }> {
-  
+  amenity: AmenityType,
+  district: District,
+  signal?: AbortSignal
+): Promise<{
+  existing: GeoFeature[];
+  recommendation: Recommendation | null;
+}> {
   const bbox = district.bbox;
-  // Fetch existing facilities and populated places concurrently
-  const [existingFacilities, populatedPlaces] = await Promise.all([
-    fetchOsmAmenities(amenity, bbox),
-    fetchOsmPlaces(bbox)
+  const masterMapping = amenityToMasterMapping(amenity);
+
+  // Step 1: Get existing facilities from MASTER DATA (primary)
+  let masterFeatures: GeoFeature[] = [];
+  let masterProjects: EnrichedProject[] = [];
+
+  if (masterMapping) {
+    masterProjects = allProjects.filter(
+      p =>
+        p.amenityType === masterMapping &&
+        p.lat >= bbox[0] && p.lat <= bbox[2] &&
+        p.lng >= bbox[1] && p.lng <= bbox[3]
+    );
+    masterFeatures = masterProjectsToGeoFeatures(masterProjects);
+  }
+
+  // Step 2: Get from OSM (secondary) + Populated places concurrently
+  const [osmFeatures, populatedPlaces] = await Promise.all([
+    fetchOsmAmenities(amenity, bbox, signal),
+    fetchOsmPlaces(bbox, signal),
   ]);
 
-  if (existingFacilities.length === 0) {
-    // If no facilities exist, pick the most central populated place, or the center of the district
-    let target = { lat: district.center[1], lon: district.center[0], name: district.name };
-    if (populatedPlaces.length > 0) {
-      target = populatedPlaces[0]; // Simplified: just pick the first major place found
-    }
+  // Step 3: Merge and deduplicate
+  const allExisting = deduplicateFeatures(masterFeatures, osmFeatures);
 
-    const groqResponse = await callGroqAI(amenity, district.name, target.name, 0, target.lat, target.lon, 15);
-    return {
-      existing: [],
-      recommendation: {
-        lat: target.lat,
-        lng: target.lon,
-        reasoning: groqResponse.reasoning,
-        score: groqResponse.score
-      }
-    };
+  // Step 4: Multi-Factor Gap Analysis using master data
+  let gapResult: GapAnalysisResult | null = null;
+  if (masterMapping) {
+    gapResult = analyzeGaps(masterMapping, district);
   }
 
-  // Find the most underserved populated place
-  let bestPoint = { lat: 0, lon: 0, name: "", minDistance: -1 };
+  // Step 5: Build candidates from REAL settlements only (no farmland/desert)
+  // Priority: OSM villages/towns → master project locations (exact, no offset)
+  const candidatePoints: { lat: number; lon: number; name: string }[] = [];
 
-  if (populatedPlaces.length > 0) {
-    // Urban Planning Approach: Evaluate distance from each populated place to the nearest facility
-    for (const place of populatedPlaces) {
-      let distToNearest = Infinity;
-      for (const f of existingFacilities) {
-        const d = getDistanceFromLatLonInKm(place.lat, place.lon, f.lat, f.lon);
-        if (d < distToNearest) {
-          distToNearest = d;
-        }
-      }
+  // Primary: OSM populated places — these are ALWAYS real settlements
+  for (const p of populatedPlaces) {
+    candidatePoints.push({ lat: p.lat, lon: p.lon, name: p.name });
+  }
 
-      // The place with the maximum distance to the nearest facility is our biggest "gap"
-      if (distToNearest > bestPoint.minDistance) {
-        bestPoint = { lat: place.lat, lon: place.lon, name: place.name, minDistance: distToNearest };
-      }
-    }
-  } else {
-    // Fallback: Grid search if no populated places found in OSM
-    const gridSteps = 15;
-    const latStep = (bbox[2] - bbox[0]) / gridSteps;
-    const lonStep = (bbox[3] - bbox[1]) / gridSteps;
-
-    for (let i = 0; i <= gridSteps; i++) {
-      for (let j = 0; j <= gridSteps; j++) {
-        const testLat = bbox[0] + (i * latStep);
-        const testLon = bbox[1] + (j * lonStep);
-
-        let distToNearest = Infinity;
-        for (const f of existingFacilities) {
-          const d = getDistanceFromLatLonInKm(testLat, testLon, f.lat, f.lon);
-          if (d < distToNearest) {
-            distToNearest = d;
-          }
-        }
-
-        if (distToNearest > bestPoint.minDistance) {
-          bestPoint = { lat: testLat, lon: testLon, name: "منطقة غير مخدومة", minDistance: distToNearest };
-        }
+  // Fallback ONLY if OSM returned nothing: use master project locations (exact coords)
+  if (candidatePoints.length < 3) {
+    const districtProjects = allProjects.filter(
+      p => p.lat >= bbox[0] && p.lat <= bbox[2] && p.lng >= bbox[1] && p.lng <= bbox[3]
+    );
+    for (const p of districtProjects) {
+      // Use EXACT coords — these are real locations, no random offset
+      const isDup = candidatePoints.some(
+        c => haversineKm(c.lat, c.lon, p.lat, p.lng) < 0.2
+      );
+      if (!isDup) {
+        candidatePoints.push({ lat: p.lat, lon: p.lng, name: p.center || p.name });
       }
     }
   }
 
-  // Get AI reasoning from Groq using the highly specific context
+  // Last resort: district center
+  if (candidatePoints.length === 0) {
+    candidatePoints.push({
+      lat: district.center[1],
+      lon: district.center[0],
+      name: district.nameAr,
+    });
+  }
+
+  // Step 6: Score each candidate — find most underserved settlement
+  let bestLat = candidatePoints[0].lat;
+  let bestLng = candidatePoints[0].lon;
+  let bestName = candidatePoints[0].name;
+  let bestDist = 0;
+  let bestScore = -1;
+
+  for (const pt of candidatePoints) {
+    let minDist = Infinity;
+    for (const f of allExisting) {
+      const d = haversineKm(pt.lat, pt.lon, f.lat, f.lon);
+      if (d < minDist) minDist = d;
+    }
+    if (minDist === Infinity) minDist = 10;
+
+    // Gap analysis bonus
+    let gapBonus = 0;
+    if (gapResult) {
+      const distToGap = haversineKm(pt.lat, pt.lon, gapResult.lat, gapResult.lng);
+      gapBonus = Math.max(0, 1 - distToGap / 10) * gapResult.gapScore * 0.3;
+    }
+
+    const score = minDist + gapBonus;
+    if (score > bestScore) {
+      bestScore = score;
+      bestLat = pt.lat;
+      bestLng = pt.lon;
+      bestName = pt.name;
+      bestDist = minDist;
+    }
+  }
+
+  // Step 7: Find nearby HK projects for context
+  const nearbyHK = findAllNearbyProjects(bestLat, bestLng, 5);
+
+  // Step 8: Get AI reasoning from Groq
+  const districtSummary = getDistrictSummaryForAI(district.nameAr);
+  const nearbyProjectNames = nearbyHK.slice(0, 6).map(
+    r => `${r.project.name} (${r.project.sector}) — ${r.distance.toFixed(1)} كم`
+  );
+
   const groqResponse = await callGroqAI(
-    amenity, 
-    district.name, 
-    bestPoint.name,
-    existingFacilities.length, 
-    bestPoint.lat, 
-    bestPoint.lon, 
-    bestPoint.minDistance
+    amenity,
+    district.nameAr,
+    bestName,
+    allExisting.length,
+    bestLat,
+    bestLng,
+    bestDist,
+    districtSummary,
+    nearbyProjectNames,
+    gapResult,
+    signal
   );
 
   return {
-    existing: existingFacilities,
+    existing: allExisting,
     recommendation: {
-      lat: bestPoint.lat,
-      lng: bestPoint.lon,
+      lat: bestLat,
+      lng: bestLng,
       reasoning: groqResponse.reasoning,
-      score: groqResponse.score
-    }
+      score: groqResponse.score,
+      gapAnalysis: gapResult,
+      nearbyProjects: nearbyHK.slice(0, 5).map(r => r.project),
+      existingCount: allExisting.length,
+      distanceToNearest: bestDist,
+    },
   };
 }

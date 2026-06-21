@@ -45,7 +45,7 @@ export function SuccessStories() {
       <motion.div animate={{ y: [0, 30, 0] }} transition={{ duration: 14, repeat: Infinity }} className="absolute -top-20 -right-20 w-[400px] h-[400px] rounded-full bg-[#6FCF97]/10 blur-[80px]" />
 
       <div className="app-container relative">
-        <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} className="text-center mb-14">
+        <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "50px" }} className="text-center mb-14">
           <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/10 text-[#6FCF97] text-sm border border-white/10" style={{ fontWeight: 700 }}>
             <Star className="w-4 h-4" /> قصص النجاح
           </span>

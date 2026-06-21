@@ -456,7 +456,7 @@ export function Dashboard() {
 
       <div className="app-container relative">
         {/* HEADER */}
-        <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} className="text-center mb-10">
+        <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "50px" }} className="text-center mb-10">
           <span className="px-4 py-1 rounded-full bg-[#6FCF97]/20 text-[#1F6F5F] dark:text-[#6FCF97] text-sm" style={{ fontWeight: 700 }}>
             تحليل البيانات التفاعلي
           </span>
@@ -1056,7 +1056,7 @@ export function Dashboard() {
 
 function StepHeader({ index, q, subtitle }: { index: number; q: string; subtitle: string }) {
   return (
-    <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} className="flex items-center gap-4">
+    <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "50px" }} className="flex items-center gap-4">
       <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#10b981] to-[#34d399] grid place-items-center text-white shadow-[0_0_15px_rgba(16,185,129,0.4)]" style={{ fontWeight: 900 }}>
         0{index}
       </div>

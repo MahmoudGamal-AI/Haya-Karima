@@ -29,7 +29,7 @@ export function FAQ() {
   return (
     <section id="faq" className="app-section bg-gradient-to-b from-white to-[#f5f5f5] dark:from-zinc-950 dark:to-zinc-900">
       <div className="app-container">
-        <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} className="text-center mb-14">
+        <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "50px" }} className="text-center mb-14">
           <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#6FCF97]/20 text-[#1F6F5F] dark:text-[#6FCF97] text-sm" style={{ fontWeight: 700 }}>
             <HelpCircle className="w-4 h-4" /> الأسئلة الشائعة
           </span>

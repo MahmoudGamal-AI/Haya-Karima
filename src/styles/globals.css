@@ -170,6 +170,8 @@ html, body {
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   border: 1px solid rgba(255, 255, 255, 0.6);
+  will-change: transform, backdrop-filter;
+  transform: translateZ(0);
 }
 .dark .glass {
   background: rgba(255, 255, 255, 0.04);

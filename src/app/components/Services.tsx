@@ -42,7 +42,7 @@ export function Services() {
       <div className="absolute top-1/2 -translate-y-1/2 left-0 w-[400px] h-[400px] rounded-full bg-[#6FCF97]/5 blur-[100px] pointer-events-none" />
 
       <div className="app-container relative">
-        <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} className="text-center mb-14">
+        <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "50px" }} className="text-center mb-14">
           <span className="px-4 py-1 rounded-full bg-[#6FCF97]/20 text-[#1F6F5F] dark:text-[#6FCF97] text-sm" style={{ fontWeight: 700 }}>الخدمات</span>
           <h2 className="mt-4 text-3xl sm:text-4xl md:text-5xl text-[#1F6F5F] dark:text-white" style={{ fontWeight: 900 }}>قطاعات تنموية متكاملة</h2>
           <p className="mt-3 text-zinc-600 dark:text-zinc-400">أربعة محاور رئيسية لتحسين جودة الحياة في كل قرية</p>
