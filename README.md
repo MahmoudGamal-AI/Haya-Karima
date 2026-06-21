@@ -1,4 +1,4 @@
-# 🇪🇬 Haya Karima - Qena | منصة حياة كريمة بمحافظة قنا
+# 🇪🇬 Haya Karima - Qena | Rural Development GeoAI Platform
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-hayah--karima--ai.web.app-success?style=for-the-badge&logo=firebase)](https://hayah-karima-ai.web.app/)
 [![React](https://img.shields.io/badge/React-18.x-blue?style=for-the-badge&logo=react)](https://reactjs.org/)
@@ -6,18 +6,18 @@
 [![TailwindCSS](https://img.shields.io/badge/TailwindCSS-4.x-38B2AC?style=for-the-badge&logo=tailwind-css)](https://tailwindcss.com/)
 [![Mapbox](https://img.shields.io/badge/Mapbox-GeoAI-000000?style=for-the-badge&logo=mapbox)](https://www.mapbox.com/)
 
-منصة تفاعلية متقدمة تستعرض أثر مبادرة **حياة كريمة** في محافظة قنا، وتعتمد على تقنيات الذكاء الاصطناعي الجغرافي (GeoAI) لتحليل وعرض البيانات. توفر المنصة خرائط ثلاثية الأبعاد، بيانات حية، ولوحات تحكم تفاعلية لتتبع أكثر من 120 مشروعاً تنموياً يخدم حوالي 1.5 مليون مواطن في 86 قرية بصعيد مصر.
+An advanced interactive platform showcasing the impact of the **Haya Karima (Decent Life)** initiative in the Qena Governorate, utilizing Geospatial Artificial Intelligence (GeoAI) techniques for data analysis and visualization. The platform provides 3D maps, real-time data, and interactive dashboards to track over 120 developmental projects serving approximately 1.5 million citizens across 86 villages in Upper Egypt.
 
-## 🌟 الميزات الرئيسية (Key Features)
+## 🌟 Key Features
 
-- **🌍 خرائط ثلاثية الأبعاد (3D Maps):** تجسيد جغرافي دقيق لقرى ومراكز محافظة قنا باستخدام Mapbox GL.
-- **📊 لوحة تحكم تفاعلية (Interactive Dashboard):** إحصائيات حية ورسوم بيانية ذكية مدعومة بـ Recharts لتوضيح نسب الإنجاز في المشاريع.
-- **🧠 تحليل GeoAI:** تقنيات الذكاء الاصطناعي الجغرافي لتحليل البيانات المكانية وتقديم رؤى عميقة للتنمية الريفية.
-- **🌓 واجهة مستخدم حديثة (Modern UI/UX):** تصميم احترافي يدعم الوضعين الليلي والنهاري (Dark/Light Mode) مبني باستخدام TailwindCSS و Radix UI.
-- **⚡ أداء فائق:** تطبيق الصفحة الواحدة (SPA) سريع الاستجابة مبني باستخدام React.js و Vite.
-- **📱 متجاوب بالكامل (Fully Responsive):** يدعم جميع الأجهزة والشاشات بشكل ممتاز.
+- **🌍 3D Maps:** Accurate geographical representation of villages and districts in Qena using Mapbox GL.
+- **📊 Interactive Dashboard:** Live statistics and smart charts powered by Recharts to illustrate project completion rates.
+- **🧠 GeoAI Analysis:** Geospatial AI techniques to analyze spatial data and provide deep insights into rural development.
+- **🌓 Modern UI/UX:** Professional design supporting both Dark and Light modes, built with TailwindCSS and Radix UI.
+- **⚡ High Performance:** Fast and responsive Single Page Application (SPA) built with React.js and Vite.
+- **📱 Fully Responsive:** Perfectly supports all devices and screen sizes.
 
-## 🛠️ التقنيات المستخدمة (Tech Stack)
+## 🛠️ Tech Stack
 
 - **Frontend Framework:** React 18
 - **Build Tool:** Vite 6
@@ -27,61 +27,61 @@
 - **Data Visualization:** Recharts
 - **Icons:** Lucide React, MUI Icons
 
-## 🚀 كيفية التشغيل (Getting Started)
+## 🚀 Getting Started
 
-### المتطلبات المسبقة
-- Node.js (الإصدار 18 أو أحدث)
-- npm أو yarn أو pnpm
+### Prerequisites
+- Node.js (Version 18 or higher)
+- npm, yarn, or pnpm
 
-### خطوات التثبيت
+### Installation Steps
 
-1. **استنساخ المستودع:**
+1. **Clone the repository:**
    ```bash
    git clone https://github.com/MahmoudGamal-AI/Haya-Karima.git
    cd Haya-Karima
    ```
 
-2. **تثبيت الحزم والاعتماديات:**
+2. **Install dependencies:**
    ```bash
    npm install
-   # أو
+   # or
    yarn install
    ```
 
-3. **تشغيل خادم التطوير:**
+3. **Start the development server:**
    ```bash
    npm run dev
    ```
-   *سيتم تشغيل المشروع على الرابط الافتراضي: `http://localhost:5173`*
+   *The project will be running at: `http://localhost:5173`*
 
-4. **بناء المشروع للإنتاج:**
+4. **Build the project for production:**
    ```bash
    npm run build
    ```
 
-## 📁 هيكل المشروع (Project Structure)
+## 📁 Project Structure
 
 ```text
 Haya-Karima/
-├── public/               # الصور والملفات الثابتة
+├── public/               # Static assets and images
 ├── src/
 │   ├── app/
-│   │   ├── components/   # مكونات واجهة المستخدم (Hero, Map3D, Dashboard, etc.)
-│   │   ├── data/         # البيانات المحلية وملفات JSON/Excel
-│   │   ├── services/     # الاتصال بخدمات خارجية و APIs
-│   │   └── App.tsx       # المكون الرئيسي للتطبيق
-│   ├── styles/           # ملفات CSS والتنسيقات العامة
-│   └── main.tsx          # نقطة إدخال التطبيق
-├── package.json          # مكتبات المشروع وإعداداته
-└── vite.config.ts        # إعدادات Vite
+│   │   ├── components/   # UI Components (Hero, Map3D, Dashboard, etc.)
+│   │   ├── data/         # Local data and JSON/Excel files
+│   │   ├── services/     # External services and API connections
+│   │   └── App.tsx       # Main Application Component
+│   ├── styles/           # Global styles and CSS
+│   └── main.tsx          # Application entry point
+├── package.json          # Project metadata and dependencies
+└── vite.config.ts        # Vite configuration
 ```
 
-## 🌐 المعاينة الحية (Live Demo)
-يمكنك تصفح المشروع بشكل حي ومباشر عبر الرابط التالي:
+## 🌐 Live Demo
+You can browse the project live directly via the following link:
 🔗 **[https://hayah-karima-ai.web.app](https://hayah-karima-ai.web.app)**
 
-## 🤝 المساهمة (Contributing)
-نرحب بجميع المساهمات! يمكنك عمل Fork للمستودع، وفتح Pull Request للميزات الجديدة أو إصلاح الأخطاء.
+## 🤝 Contributing
+Contributions are highly welcome! Feel free to fork the repository and open a Pull Request for new features or bug fixes.
 
-## 📄 الترخيص (License)
-هذا المشروع مفتوح المصدر ومتاح.
+## 📄 License
+This project is open-source and available under the [MIT License](LICENSE).
